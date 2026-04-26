@@ -243,6 +243,17 @@ class Loan(object):
         return interest_payment, principal_payment
 
     def _amortize(self):
+        """Build the amortization schedule iteratively using the rounded payment.
+
+        Each month:
+        - Interest is computed on the remaining balance and rounded to the cent.
+        - Principal is the difference between the rounded payment and interest.
+        - The final payment is adjusted so the balance lands exactly at zero.
+
+        This matches how banks actually process mortgage payments: the borrower
+        pays the rounded amount each month, not the exact theoretical value.
+        """
+        payment = self.monthly_payment
         initialize = Installment(number=0,
                                  payment=0,
                                  interest=0,
@@ -250,17 +261,26 @@ class Loan(object):
                                  total_interest=0,
                                  balance=self.principal)
         schedule = [initialize]
-        total_interest = 0
+        total_interest = Decimal(0)
         balance = self.principal
-        for payment_number in range(1, self.term * self.n_periods + 1):
+        monthly_rate = self.interest / self.n_periods
+        n_payments = self.term * self.n_periods
 
-            split = self.split_payment(payment_number, self._monthly_payment)
-            interest_payment, principal_payment = split
+        for payment_number in range(1, n_payments + 1):
+            interest_payment = self._quantize(balance * monthly_rate)
+
+            if payment_number == n_payments:
+                # Final payment: zero out balance exactly.
+                principal_payment = balance
+                actual_payment = principal_payment + interest_payment
+            else:
+                actual_payment = payment
+                principal_payment = actual_payment - interest_payment
 
             total_interest += interest_payment
             balance -= principal_payment
             installment = Installment(number=payment_number,
-                                      payment=self._monthly_payment,
+                                      payment=actual_payment,
                                       interest=interest_payment,
                                       principal=principal_payment,
                                       total_interest=total_interest,
